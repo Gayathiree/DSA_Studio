@@ -75,6 +75,7 @@ function ProgressPage() {
   const restoreAllowed = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
+  const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
 
   useEffect(() => {
     restoreAllowed.current = canRestore;
@@ -98,7 +99,7 @@ function ProgressPage() {
     toast.success("Progress download started.");
   };
 
-  const importProgress = async (file?: File) => {
+  const importProgress = async (file?: File, mode: "merge" | "replace" = importMode) => {
     if (!file) return;
     try {
       const parsed: unknown = JSON.parse(await file.text());
@@ -107,16 +108,22 @@ function ProgressPage() {
         toast.error("This file is not a valid DSA progress export.");
         return;
       }
-      if (!restoreAllowed.current || !progressRepo.importProgress(result.data.progress, importMode))
+      if (!restoreAllowed.current || !progressRepo.importProgress(result.data.progress, mode))
         return;
-      toast.success(
-        importMode === "merge" ? "Progress imported and merged." : "Progress replaced.",
-      );
+      toast.success(mode === "merge" ? "Progress imported and merged." : "Progress replaced.");
     } catch {
       toast.error("Could not read this file. Choose a valid JSON progress export.");
     } finally {
       if (importInput.current) importInput.current.value = "";
     }
+  };
+  const handleImportFile = (file?: File) => {
+    if (!file) return;
+    if (importMode === "replace") {
+      setPendingReplaceFile(file);
+      return;
+    }
+    void importProgress(file, "merge");
   };
 
   const total = UNIQUE_PROBLEM_IDS.length;
@@ -254,11 +261,42 @@ function ProgressPage() {
                   accept=".json,application/json"
                   hidden
                   aria-label="Choose a progress export file"
-                  onChange={(event) => void importProgress(event.target.files?.[0])}
+                  onChange={(event) => handleImportFile(event.target.files?.[0])}
                 />
                 <Button type="button" size="sm" onClick={() => importInput.current?.click()}>
                   <Upload aria-hidden="true" /> Import
                 </Button>
+                <AlertDialog
+                  open={!!pendingReplaceFile}
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      setPendingReplaceFile(null);
+                      if (importInput.current) importInput.current.value = "";
+                    }
+                  }}
+                >
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Replace local progress?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This will replace all your existing local progress with the selected backup.
+                        This action cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        onClick={() => {
+                          const file = pendingReplaceFile;
+                          setPendingReplaceFile(null);
+                          if (file) void importProgress(file, "replace");
+                        }}
+                      >
+                        Replace progress
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button type="button" variant="destructive" size="sm">
