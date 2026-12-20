@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
+declare const Buffer: {
+  from(input: string, encoding: "utf-8"): Uint8Array;
+};
+
 const STORAGE_KEY = "dsa-sheet-progress-v1";
 
 function progressEntry(completed = true) {
@@ -20,7 +24,7 @@ async function seedProgress(page: Page, progress: Record<string, ReturnType<type
     { key: STORAGE_KEY, value: progress },
   );
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Progress", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Progress", exact: true, level: 2 })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Import behavior" })).toBeVisible();
 }
 
@@ -33,7 +37,7 @@ async function selectBackup(page: Page, contents: string) {
   await page.locator('input[type="file"]').setInputFiles({
     name: "backup.json",
     mimeType: "application/json",
-    buffer: new TextEncoder().encode(contents),
+    buffer: Buffer.from(contents, "utf-8"),
   });
 }
 
@@ -126,11 +130,12 @@ test.describe("Progress backup restore", () => {
     await page.locator('input[type="file"]').setInputFiles({
       name: "backup.json",
       mimeType: "application/json",
-      buffer: new TextEncoder().encode(
+      buffer: Buffer.from(
         JSON.stringify({
           version: 1,
           progress: {},
         }),
+        "utf-8",
       ),
     });
 
