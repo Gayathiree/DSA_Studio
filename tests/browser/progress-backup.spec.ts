@@ -1,6 +1,122 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+const STORAGE_KEY = "dsa-sheet-progress-v1";
+
+function progressEntry(completed = true) {
+  return {
+    completed,
+    needsRevision: false,
+    bookmarked: false,
+    notes: "",
+    completedAt: completed ? "2026-12-20T00:00:00.000Z" : null,
+    lastRevisedAt: null,
+  };
+}
+
+async function seedProgress(page: Page, progress: Record<string, ReturnType<typeof progressEntry>>) {
+  await page.goto("/progress");
+  await page.evaluate(
+    ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+    { key: STORAGE_KEY, value: progress },
+  );
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Progress", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Import behavior" })).toBeVisible();
+}
+
+async function selectImportMode(page: Page, name: "Merge" | "Replace local progress") {
+  await page.getByRole("combobox", { name: "Import behavior" }).click();
+  await page.getByRole("option", { name }).click();
+}
+
+async function selectBackup(page: Page, contents: string) {
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: new TextEncoder().encode(contents),
+  });
+}
+
+async function readProgress(page: Page) {
+  return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), STORAGE_KEY);
+}
 
 test.describe("Progress backup restore", () => {
+  test("merges a valid backup into existing local progress", async ({ page }) => {
+    await seedProgress(page, { "two-sum": progressEntry() });
+    await selectImportMode(page, "Merge");
+
+    await selectBackup(
+      page,
+      JSON.stringify({
+        version: 1,
+        progress: { "three-sum": progressEntry() },
+      }),
+    );
+
+    await expect(page.getByText("Progress imported and merged.")).toBeVisible();
+    await expect.poll(() => readProgress(page)).toMatchObject({
+      "two-sum": { completed: true },
+      "three-sum": { completed: true },
+    });
+  });
+
+  test("cancels replacement without changing local progress", async ({ page }) => {
+    await seedProgress(page, { "two-sum": progressEntry() });
+    const original = await readProgress(page);
+    await selectImportMode(page, "Replace local progress");
+
+    await selectBackup(
+      page,
+      JSON.stringify({
+        version: 1,
+        progress: { "three-sum": progressEntry() },
+      }),
+    );
+
+    const dialog = page.getByRole("alertdialog", { name: "Replace local progress?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    expect(await readProgress(page)).toEqual(original);
+  });
+
+  test("confirmed replacement restores only the backup progress", async ({ page }) => {
+    await seedProgress(page, { "two-sum": progressEntry() });
+    await selectImportMode(page, "Replace local progress");
+
+    await selectBackup(
+      page,
+      JSON.stringify({
+        version: 1,
+        progress: { "three-sum": progressEntry() },
+      }),
+    );
+
+    const dialog = page.getByRole("alertdialog", { name: "Replace local progress?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Replace progress" }).click();
+
+    await expect(page.getByText("Progress replaced.")).toBeVisible();
+    await expect.poll(() => readProgress(page)).toEqual({
+      "three-sum": progressEntry(),
+    });
+  });
+
+  test("rejects malformed backups and preserves existing progress", async ({ page }) => {
+    await seedProgress(page, { "two-sum": progressEntry() });
+    const original = await readProgress(page);
+
+    await selectBackup(page, "{not valid json");
+    await expect(page.getByText("Could not read this file. Choose a valid JSON progress export.")).toBeVisible();
+    expect(await readProgress(page)).toEqual(original);
+
+    await selectBackup(page, JSON.stringify({ version: 99, progress: {} }));
+    await expect(page.getByText("This file is not a valid DSA progress export.")).toBeVisible();
+    expect(await readProgress(page)).toEqual(original);
+  });
+
   test("shows confirmation before replacing local progress", async ({ page }) => {
     await page.goto("/progress");
 
@@ -10,7 +126,7 @@ test.describe("Progress backup restore", () => {
     await page.locator('input[type="file"]').setInputFiles({
       name: "backup.json",
       mimeType: "application/json",
-      buffer: Buffer.from(
+      buffer: new TextEncoder().encode(
         JSON.stringify({
           version: 1,
           progress: {},
