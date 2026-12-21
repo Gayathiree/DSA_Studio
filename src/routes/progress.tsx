@@ -74,11 +74,13 @@ function ProgressPage() {
   const canRestore = ready && owner === "guest";
   const restoreAllowed = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
   const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
 
   useEffect(() => {
     restoreAllowed.current = canRestore;
+    if (!canRestore) setPendingReplaceFile(null);
     return () => {
       restoreAllowed.current = false;
     };
@@ -117,10 +119,23 @@ function ProgressPage() {
       if (importInput.current) importInput.current.value = "";
     }
   };
-  const handleImportFile = (file?: File) => {
+
+  const handleImportFile = async (file?: File) => {
     if (!file) return;
     if (importMode === "replace") {
-      setPendingReplaceFile(file);
+      try {
+        const parsed: unknown = JSON.parse(await file.text());
+        const result = progressExportSchema.safeParse(parsed);
+        if (!result.success) {
+          toast.error("This file is not a valid DSA progress export.");
+          if (importInput.current) importInput.current.value = "";
+          return;
+        }
+        setPendingReplaceFile(file);
+      } catch {
+        toast.error("Could not read this file. Choose a valid JSON progress export.");
+        if (importInput.current) importInput.current.value = "";
+      }
       return;
     }
     void importProgress(file, "merge");

@@ -17,14 +17,19 @@ function progressEntry(completed = true) {
   };
 }
 
-async function seedProgress(page: Page, progress: Record<string, ReturnType<typeof progressEntry>>) {
+async function seedProgress(
+  page: Page,
+  progress: Record<string, ReturnType<typeof progressEntry>>,
+) {
   await page.goto("/progress");
-  await page.evaluate(
-    ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
-    { key: STORAGE_KEY, value: progress },
-  );
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), {
+    key: STORAGE_KEY,
+    value: progress,
+  });
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Progress", exact: true, level: 2 })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Progress", exact: true, level: 2 }),
+  ).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Import behavior" })).toBeVisible();
 }
 
@@ -54,15 +59,17 @@ test.describe("Progress backup restore", () => {
       page,
       JSON.stringify({
         version: 1,
-        progress: { "three-sum": progressEntry() },
+        progress: { "3sum": progressEntry() },
       }),
     );
 
     await expect(page.getByText("Progress imported and merged.")).toBeVisible();
-    await expect.poll(() => readProgress(page)).toMatchObject({
-      "two-sum": { completed: true },
-      "three-sum": { completed: true },
-    });
+    await expect
+      .poll(() => readProgress(page))
+      .toMatchObject({
+        "two-sum": { completed: true },
+        "3sum": { completed: true },
+      });
   });
 
   test("cancels replacement without changing local progress", async ({ page }) => {
@@ -74,7 +81,7 @@ test.describe("Progress backup restore", () => {
       page,
       JSON.stringify({
         version: 1,
-        progress: { "three-sum": progressEntry() },
+        progress: { "3sum": progressEntry() },
       }),
     );
 
@@ -94,7 +101,7 @@ test.describe("Progress backup restore", () => {
       page,
       JSON.stringify({
         version: 1,
-        progress: { "three-sum": progressEntry() },
+        progress: { "3sum": progressEntry() },
       }),
     );
 
@@ -103,9 +110,11 @@ test.describe("Progress backup restore", () => {
     await dialog.getByRole("button", { name: "Replace progress" }).click();
 
     await expect(page.getByText("Progress replaced.")).toBeVisible();
-    await expect.poll(() => readProgress(page)).toEqual({
-      "three-sum": progressEntry(),
-    });
+    await expect
+      .poll(() => readProgress(page))
+      .toEqual({
+        "3sum": progressEntry(),
+      });
   });
 
   test("rejects malformed backups and preserves existing progress", async ({ page }) => {
@@ -113,7 +122,9 @@ test.describe("Progress backup restore", () => {
     const original = await readProgress(page);
 
     await selectBackup(page, "{not valid json");
-    await expect(page.getByText("Could not read this file. Choose a valid JSON progress export.")).toBeVisible();
+    await expect(
+      page.getByText("Could not read this file. Choose a valid JSON progress export."),
+    ).toBeVisible();
     expect(await readProgress(page)).toEqual(original);
 
     await selectBackup(page, JSON.stringify({ version: 99, progress: {} }));
