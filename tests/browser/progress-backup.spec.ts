@@ -64,6 +64,10 @@ test.describe("Progress backup restore", () => {
     );
 
     await expect(page.getByText("Progress imported and merged.")).toBeVisible();
+    const recentSection = page.getByRole("heading", { name: "Recently completed" }).locator("..");
+    await expect(recentSection.getByRole("link", { name: "3Sum", exact: true })).toBeVisible();
+    await expect(recentSection.getByRole("link", { name: "Two Sum", exact: true })).toBeVisible();
+
     await expect
       .poll(() => readProgress(page))
       .toMatchObject({
@@ -110,6 +114,10 @@ test.describe("Progress backup restore", () => {
     await dialog.getByRole("button", { name: "Replace progress" }).click();
 
     await expect(page.getByText("Progress replaced.")).toBeVisible();
+    const recentSection = page.getByRole("heading", { name: "Recently completed" }).locator("..");
+    await expect(recentSection.getByRole("link", { name: "3Sum", exact: true })).toBeVisible();
+    await expect(recentSection.getByRole("link", { name: "Two Sum", exact: true })).toHaveCount(0);
+
     await expect
       .poll(() => readProgress(page))
       .toEqual({
@@ -151,5 +159,87 @@ test.describe("Progress backup restore", () => {
     });
 
     await expect(page.getByText("Replace local progress?")).toBeVisible();
+  });
+  test("keeps the latest selected file when reads finish out of order", async ({ page }) => {
+    await page.addInitScript(() => {
+      const originalText = File.prototype.text;
+
+      File.prototype.text = function (this: File) {
+        if (this.name === "older.json") {
+          return new Promise<string>((resolve, reject) => {
+            setTimeout(() => {
+              originalText.call(this).then(resolve, reject);
+            }, 1000);
+          });
+        }
+
+        return originalText.call(this);
+      };
+    });
+
+    await page.goto("/progress");
+    await selectImportMode(page, "Replace local progress");
+
+    const input = page.locator('input[type="file"]');
+
+    await input.setInputFiles({
+      name: "older.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          progress: { "valid-palindrome": progressEntry() },
+        }),
+        "utf-8",
+      ),
+    });
+
+    await input.setInputFiles({
+      name: "newer.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          progress: { "3sum": progressEntry() },
+        }),
+        "utf-8",
+      ),
+    });
+
+    const dialog = page.getByRole("alertdialog", {
+      name: "Replace local progress?",
+    });
+
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Replace progress" }).click();
+
+    await expect(page.getByText("Progress replaced.")).toBeVisible();
+
+    await expect
+      .poll(() => readProgress(page))
+      .toEqual({ "3sum": progressEntry() });
+  });
+
+  test("restores keyboard focus to Import after closing the dialog", async ({ page }) => {
+    await page.goto("/progress");
+    await selectImportMode(page, "Replace local progress");
+
+    await selectBackup(
+      page,
+      JSON.stringify({
+        version: 1,
+        progress: {},
+      }),
+    );
+
+    const dialog = page.getByRole("alertdialog", {
+      name: "Replace local progress?",
+    });
+
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Import" })).toBeFocused();
   });
 });
